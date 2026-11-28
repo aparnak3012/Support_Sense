@@ -11,6 +11,7 @@ from app.confidence import calculate_confidence
 client = TestClient(app)
 
 
+
 def test_health_endpoint():
     """Verify GET /health returns status ok."""
     response = client.get("/health")
