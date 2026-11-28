@@ -5,10 +5,14 @@ export const escalationService = {
   /**
    * Process a newly submitted support ticket through tagging, RAG answering, and escalation
    */
-  async processTicket(customerEmail: string, ticketText: string): Promise<TicketRecord> {
+  async processTicket(customerEmail: string, ticketText: string, customerName = ''): Promise<TicketRecord> {
     // Step 1: Save initial ticket with status "new"
-    const ticketId = dbOperations.createInitialTicket(customerEmail, ticketText);
+    const ticketId = dbOperations.createInitialTicket(customerEmail, ticketText, customerName);
+    return escalationService.runPipeline(ticketId, ticketText);
+  },
 
+  /** Run tagging + RAG + escalation on an already-saved ticket. Never throws. */
+  async runPipeline(ticketId: number, ticketText: string): Promise<TicketRecord> {
     try {
       // Step 2: Classify ticket with auto-tagging
       const tagResult = await aiClient.classifyTicket(ticketText);

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SupportSense – Team Lead Dashboard</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/portal.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<div id="nav"></div>
+<main id="root"></main>
+<script src="/portal.js"></script>
+<script>
+$('#nav').replaceWith(navBar('/lead'));
+const root = $('#root');
+
+function fmtMinutes(m) {
+  if (!m) return '0 min';
+  if (m < 1) return Math.round(m * 60) + ' sec';
+  if (m < 120) return m.toFixed(1) + ' min';
+  return (m / 60).toFixed(1) + ' hrs';
+}
+
+async function start() {
+  root.replaceChildren(el('p', { class: 'muted' }, 'Loading…'));
+  let a;
+  try { a = await api('/api/analytics'); }
+  catch (e) { if (e.status === 401 || e.status === 403) { Auth.clear(); return location.reload(); } root.replaceChildren(el('p', { class: 'err' }, e.message)); return; }
+
+  const tile = (n, l) => el('div', { class: 'tile' }, el('div', { class: 'n' }, n), el('div', { class: 'l' }, l));
+  const tagCanvas = el('canvas'), dayCanvas = el('canvas');
+
+  root.replaceChildren(
+    el('div', { class: 'row', style: 'justify-content:space-between;align-items:center' },
+      el('h2', {}, 'Team overview'), el('button', { class: 'secondary', onclick: doLogout }, 'Log out')),
+    el('div', { class: 'tiles' },
+      tile(String(a.total_tickets), 'Total tickets'),
+      tile(a.auto_resolved_pct + '%', 'Auto-resolved'),
+      tile(a.escalated_pct + '%', 'Escalated'),
+      tile(fmtMinutes(a.avg_reply_minutes), 'Average reply time')),
+    el('div', { class: 'grid2' },
+      el('div', { class: 'card' }, el('h3', {}, 'Tickets per tag'), el('div', { class: 'chart-box' }, tagCanvas)),
+      el('div', { class: 'card' }, el('h3', {}, 'Tickets per day (last 14 days)'), el('div', { class: 'chart-box' }, dayCanvas))),
+    el('div', { class: 'card table-wrap' },
+      el('h3', {}, "Questions the AI couldn't answer"),
+      a.unanswered.length
+        ? el('table', {},
+            el('thead', {}, el('tr', {}, ['ID', 'Question', 'Tag', 'Confidence', 'Status', 'Time'].map((h) => el('th', {}, h)))),
+            el('tbody', {}, a.unanswered.map((u) => el('tr', {},
+              el('td', {}, '#' + u.id), el('td', {}, u.text.length > 140 ? u.text.slice(0, 140) + '…' : u.text), el('td', {}, u.tag),
+              el('td', {}, u.confidence == null ? '—' : Math.round(u.confidence * 100) + '%'),
+              el('td', {}, u.status), el('td', {}, fmtTime(u.created_at))))))
+        : el('p', { class: 'muted' }, 'None — the AI has answered everything so far.')));
+
+  if (typeof Chart === 'undefined') return;
+  const common = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+    scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } };
+  new Chart(tagCanvas, { type: 'bar', options: common,
+    data: { labels: a.tickets_per_tag.map((x) => x.tag), datasets: [{ data: a.tickets_per_tag.map((x) => x.count), backgroundColor: '#5b82f0' }] } });
+  new Chart(dayCanvas, { type: 'line', options: common,
+    data: { labels: a.tickets_per_day.map((x) => x.date.slice(5)), datasets: [{ data: a.tickets_per_day.map((x) => x.count), borderColor: '#7c3aed', backgroundColor: 'rgba(124,58,237,.15)', fill: true, tension: .3 }] } });
+}
+
+gate(root, 'Team lead login', 'lead', start);
+</script>
+</body>
+</html>

@@ -84,6 +84,18 @@ if (!schemaSql) {
 
 db.exec(schemaSql);
 
+// Additive migrations (idempotent) for the customer/agent/lead portals
+const ticketCols = (db.prepare('PRAGMA table_info(tickets)').all() as any[]).map((c) => c.name);
+const addCol = (name: string, ddl: string) => {
+  if (!ticketCols.includes(name)) db.exec(`ALTER TABLE tickets ADD COLUMN ${ddl}`);
+};
+addCol('customer_name', "customer_name TEXT DEFAULT ''");
+addCol('draft_reply', 'draft_reply TEXT');
+addCol('answered_by', 'answered_by TEXT'); // 'ai' | 'agent'
+addCol('was_escalated', 'was_escalated INTEGER DEFAULT 0');
+db.exec(`UPDATE tickets SET was_escalated = 1
+         WHERE was_escalated = 0 AND (status = 'escalated' OR (status = 'human_resolved' AND summary IS NOT NULL AND answered_by IS NULL))`);
+
 // Interfaces
 export interface TicketRecord {
   id: number;
@@ -99,6 +111,10 @@ export interface TicketRecord {
   human_reply: string | null;
   created_at: string;
   resolved_at: string | null;
+  customer_name?: string | null;
+  draft_reply?: string | null;
+  answered_by?: 'ai' | 'agent' | null;
+  was_escalated?: number;
   // Parsed convenience fields
   sources?: string[];
   tags?: string[];
@@ -147,14 +163,86 @@ export function hydrateTicket(row: any): TicketRecord | null {
 
 // Database helper functions
 export const dbOperations = {
-  createInitialTicket(customer_email: string, text: string): number {
+  createInitialTicket(customer_email: string, text: string, customer_name = ''): number {
     const now = new Date().toISOString();
     const stmt = db.prepare(`
-      INSERT INTO tickets (customer_email, text, status, sources_json, tags_json, urgency, created_at)
-      VALUES (?, ?, 'new', '[]', '[]', 'medium', ?)
+      INSERT INTO tickets (customer_email, customer_name, text, status, sources_json, tags_json, urgency, created_at)
+      VALUES (?, ?, ?, 'new', '[]', '[]', 'medium', ?)
     `);
-    const info = stmt.run(customer_email, text, now);
+    const info = stmt.run(customer_email, customer_name, text, now);
     return Number(info.lastInsertRowid);
+  },
+
+  findTicketsByEmail(email: string): TicketRecord[] {
+    const rows = db
+      .prepare('SELECT * FROM tickets WHERE lower(customer_email) = lower(?) ORDER BY id DESC LIMIT 50')
+      .all(email);
+    return rows.map(hydrateTicket).filter((t): t is TicketRecord => t !== null);
+  },
+
+  saveDraft(id: number, draft: string): TicketRecord | null {
+    db.prepare('UPDATE tickets SET draft_reply = ? WHERE id = ?').run(draft, id);
+    return dbOperations.getTicketById(id);
+  },
+
+  /** Agent approves the AI's answer as-is: the customer sees it as "Answered by AI". */
+  approveAiAnswer(id: number): TicketRecord | null {
+    const t = dbOperations.getTicketById(id);
+    if (!t || !t.ai_answer || t.ai_answer === 'INSUFFICIENT_INFO') return null;
+    db.prepare(`UPDATE tickets SET status = 'human_resolved', answered_by = 'ai', resolved_at = ? WHERE id = ?`)
+      .run(new Date().toISOString(), id);
+    return dbOperations.getTicketById(id);
+  },
+
+  getAnalytics(days = 14) {
+    const all = db.prepare(`SELECT * FROM tickets`).all().map(hydrateTicket) as TicketRecord[];
+    const processed = all.filter((t) => t.status !== 'new');
+    const total = all.length;
+    const escalated = processed.filter((t) => t.was_escalated).length;
+    const autoResolved = processed.length - escalated;
+    const times = all
+      .filter((t) => t.resolved_at)
+      .map((t) => (new Date(t.resolved_at!).getTime() - new Date(t.created_at).getTime()) / 60000)
+      .filter((m) => m >= 0);
+    const avgReplyMinutes = times.length ? times.reduce((a, b) => a + b, 0) / times.length : 0;
+
+    const perTag: Record<string, number> = {};
+    for (const t of all) {
+      const tag = t.tags?.[0] || 'untagged';
+      perTag[tag] = (perTag[tag] || 0) + 1;
+    }
+
+    const perDay: Record<string, number> = {};
+    for (let i = days - 1; i >= 0; i--) {
+      perDay[new Date(Date.now() - i * 86400000).toISOString().slice(0, 10)] = 0;
+    }
+    for (const t of all) {
+      const d = t.created_at.slice(0, 10);
+      if (d in perDay) perDay[d]++;
+    }
+
+    const unanswered = all
+      .filter((t) => t.was_escalated)
+      .sort((a, b) => b.id - a.id)
+      .slice(0, 25)
+      .map((t) => ({
+        id: t.id,
+        text: t.text,
+        tag: t.tags?.[0] || 'untagged',
+        confidence: t.confidence,
+        status: t.status,
+        created_at: t.created_at,
+      }));
+
+    return {
+      total_tickets: total,
+      auto_resolved_pct: processed.length ? Math.round((autoResolved / processed.length) * 1000) / 10 : 0,
+      escalated_pct: processed.length ? Math.round((escalated / processed.length) * 1000) / 10 : 0,
+      avg_reply_minutes: Math.round(avgReplyMinutes * 10) / 10,
+      tickets_per_tag: Object.entries(perTag).map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count),
+      tickets_per_day: Object.entries(perDay).map(([date, count]) => ({ date, count })),
+      unanswered,
+    };
   },
 
   updateTicketWithAiResult(params: {
@@ -177,7 +265,9 @@ export const dbOperations = {
           summary = ?,
           tags_json = ?,
           urgency = ?,
-          resolved_at = ?
+          resolved_at = ?,
+          was_escalated = ?,
+          answered_by = ?
       WHERE id = ?
     `);
     stmt.run(
@@ -189,6 +279,8 @@ export const dbOperations = {
       JSON.stringify(params.tags),
       params.urgency,
       resolvedAt,
+      params.status === 'escalated' ? 1 : 0,
+      params.status === 'auto_resolved' ? 'ai' : null,
       params.id
     );
     return dbOperations.getTicketById(params.id);
@@ -229,6 +321,7 @@ export const dbOperations = {
       db.prepare(`
         UPDATE tickets
         SET status = 'human_resolved',
+            answered_by = 'agent',
             human_reply = ?,
             resolved_at = ?
         WHERE id = ?

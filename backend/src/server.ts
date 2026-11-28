@@ -4,7 +4,9 @@ import path from 'path';
 import dotenv from 'dotenv';
 import fs from 'fs';
 
-import { ticketsRouter } from './routes/tickets';
+import { ticketsRouter, publicRouter } from './routes/tickets';
+import { authRouter, analyticsRouter } from './routes/auth';
+import { requireRole } from './services/auth';
 import { reportsRouter } from './routes/reports';
 import { kbRouter } from './routes/kb';
 import { initReportJob } from './services/reportJob';
@@ -30,9 +32,12 @@ const publicDir = path.resolve(__dirname, '../public');
 app.use(express.static(publicDir));
 
 // API Routes
+app.use('/api/public', publicRouter);
+app.use('/api/auth', authRouter);
+app.use('/api/analytics', analyticsRouter);
 app.use('/api/tickets', ticketsRouter);
-app.use('/api/reports', reportsRouter);
-app.use('/api/kb', kbRouter);
+app.use('/api/reports', requireRole('lead'), reportsRouter);
+app.use('/api/kb', requireRole('agent'), kbRouter);
 
 // Health check endpoint
 app.get('/api/health', (_req, res) => {
@@ -52,6 +57,10 @@ app.get('/404', (_req, res) => {
 app.all('/api/*', (_req, res) => {
   res.status(404).json({ error: 'Endpoint not found' });
 });
+
+// Portal pages
+app.get('/agent', (_req, res) => res.sendFile(path.join(publicDir, 'agent.html')));
+app.get('/lead', (_req, res) => res.sendFile(path.join(publicDir, 'lead.html')));
 
 // Main dashboard index route
 app.get('/', (_req, res) => {
