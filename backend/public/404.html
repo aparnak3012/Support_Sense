@@ -3,43 +3,36 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>404 Page Not Found - SupportSense</title>
+  <title>404 Page Not Found – SupportSense</title>
   <meta name="description" content="The page you requested does not exist on SupportSense.">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/portal.css">
 </head>
-<body style="display: flex; flex-direction: column; min-height: 100vh; justify-content: space-between;">
-  <div class="container" style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 40px 20px;">
-    <div class="card" style="max-width: 540px; text-align: center; padding: 40px 32px;">
-      <div style="display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 8px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); margin-bottom: 20px;">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"></circle>
-          <line x1="12" y1="8" x2="12" y2="12"></line>
-          <line x1="12" y1="16" x2="12.01" y2="16"></line>
-        </svg>
-      </div>
-      <h1 style="font-size: 26px; font-weight: 700; margin-bottom: 10px; color: var(--text-main);">404 - Page Not Found</h1>
-      <p style="color: var(--text-muted); font-size: 14px; margin-bottom: 24px; line-height: 1.6;">
-        The requested URL was not found on this server. It may have been moved, deleted, or entered incorrectly.
-      </p>
-      <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
-        <a href="/" class="btn btn-primary" style="text-decoration: none;">Return to Tickets Dashboard</a>
-        <a href="mailto:support@shopeasy.com" class="btn btn-secondary" style="text-decoration: none;">Contact Support</a>
+<body>
+  <div id="nav"></div>
+  <main>
+    <div class="error-wrap">
+      <div class="card error-card">
+        <span class="error-code">Error 404</span>
+        <h1>Page not found</h1>
+        <p class="muted" style="margin-block: 0.75rem 1.5rem; font-size: 0.9375rem;">
+          The page you're looking for may have been moved, removed, or the URL might be incorrect.
+        </p>
+        <div class="row" style="justify-content: center;">
+          <a href="/" class="btn">Back to Help Center</a>
+          <a href="/agent" class="btn secondary">Agent Portal</a>
+        </div>
       </div>
     </div>
-  </div>
-
-  <footer class="app-footer">
-    <div class="container footer-content">
-      <div class="footer-copy">&copy; <span id="current-year">2026</span> SupportSense Operations Inc. All rights reserved.</div>
-      <div class="footer-links">
-        <a href="tel:+18005550199" class="footer-link">Phone: +1 (800) 555-0199</a>
-        <span class="footer-sep">&bull;</span>
-        <a href="mailto:support@shopeasy.com" class="footer-link">support@shopeasy.com</a>
-        <span class="footer-sep">&bull;</span>
-        <a href="/" class="footer-link">Dashboard</a>
-      </div>
-    </div>
-  </footer>
+  </main>
+  <div id="footer"></div>
+  <script src="/portal.js"></script>
+  <script>
+    $('#nav').replaceWith(navBar(''));
+    $('#footer').replaceWith(siteFooter());
+  </script>
 </body>
 </html>

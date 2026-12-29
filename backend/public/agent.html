@@ -5,26 +5,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SupportSense – Agent Dashboard</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/portal.css">
 </head>
 <body>
 <div id="nav"></div>
 <main id="root"></main>
+<div id="footer"></div>
 <script src="/portal.js"></script>
 <script>
 $('#nav').replaceWith(navBar('/agent'));
+$('#footer').replaceWith(siteFooter());
 const root = $('#root');
 let filter = 'ALL';
 let selectedId = null;
 
 function start() {
   root.replaceChildren(
-    el('div', { class: 'row', style: 'justify-content:space-between;align-items:center' },
-      el('h2', {}, 'Tickets'), el('button', { class: 'secondary', onclick: doLogout }, 'Log out')),
-    el('div', { class: 'filters', id: 'filters' }),
-    el('div', { class: 'card table-wrap' }, el('table', {},
-      el('thead', {}, el('tr', {}, ['ID', 'Customer', 'Tag', 'Status', 'Confidence', 'Time'].map((h) => el('th', {}, h)))),
-      el('tbody', { id: 'tbody' }))),
+    el('div', { class: 'page-head' },
+      el('div', {},
+        el('h1', {}, 'Agent Workspace'),
+        el('p', {}, 'Review incoming tickets, check AI confidence, and send verified replies.')),
+      el('div', { class: 'page-actions' },
+        el('button', { type: 'button', class: 'secondary compact', onclick: doLogout },
+          svgIcon(ICONS.logout, 15), el('span', {}, 'Log out')))),
+    el('div', { class: 'row', style: 'margin-block-end: 0.9rem;' },
+      el('div', { class: 'filters', id: 'filters', style: 'margin-block-end: 0;' }),
+      el('div', { class: 'mini-stats', id: 'mini-stats' })),
+    el('div', { class: 'card table-card' },
+      el('div', { class: 'table-wrap', tabindex: 0, role: 'region', 'aria-label': 'Support tickets' },
+        el('table', {},
+          el('thead', {}, el('tr', {}, ['ID', 'Customer', 'Tag', 'Status', 'Confidence', 'Time'].map((h) => el('th', {}, h)))),
+          el('tbody', { id: 'tbody' })))),
     el('div', { id: 'detail' }));
   renderFilters();
   load();
@@ -33,24 +47,44 @@ function start() {
 function renderFilters() {
   const f = $('#filters');
   f.replaceChildren(...['ALL', 'AI_ANSWERED', 'ESCALATED', 'RESOLVED'].map((s) =>
-    el('button', { class: s === filter ? 'on' : '', onclick: () => { filter = s; renderFilters(); load(); } }, s === 'ALL' ? 'All' : s)));
+    el('button', {
+      type: 'button',
+      class: s === filter ? 'on' : '',
+      'aria-pressed': s === filter ? 'true' : 'false',
+      onclick: () => { filter = s; renderFilters(); load(); },
+    }, fmtStatus(s))));
+}
+
+function renderStats(tickets) {
+  const stats = $('#mini-stats');
+  if (!stats) return;
+  const escalated = tickets.filter((t) => t.status === 'ESCALATED').length;
+  const resolved = tickets.filter((t) => t.status === 'RESOLVED').length;
+  stats.replaceChildren(
+    el('span', { class: 'mini-stat' }, el('strong', {}, String(tickets.length)), ' shown'),
+    el('span', { class: 'mini-stat' }, el('strong', {}, String(escalated)), ' escalated'),
+    el('span', { class: 'mini-stat' }, el('strong', {}, String(resolved)), ' resolved'));
 }
 
 async function load() {
   try {
     const q = filter === 'ALL' ? '' : '?status=' + filter;
     const tickets = await api('/api/tickets' + q);
+    renderStats(tickets);
     const tb = $('#tbody');
     tb.replaceChildren();
-    if (!tickets.length) tb.append(el('tr', {}, el('td', { colSpan: 6, class: 'muted' }, 'No tickets.')));
+    if (!tickets.length) {
+      tb.append(el('tr', {}, el('td', { colSpan: 6, class: 'muted', style: 'text-align:center;padding:2rem;' }, 'No tickets match this filter.')));
+      return;
+    }
     for (const t of tickets) {
-      tb.append(el('tr', { class: 'click', onclick: () => open(t.id) },
-        el('td', {}, '#' + t.id),
-        el('td', {}, t.customer_name || t.customer_email),
-        el('td', {}, t.tag),
-        el('td', {}, el('span', { class: 'badge ' + t.status }, t.status)),
-        el('td', {}, t.confidence == null ? '—' : Math.round(t.confidence * 100) + '%'),
-        el('td', {}, fmtTime(t.created_at))));
+      tb.append(el('tr', { class: 'click' + (t.id === selectedId ? ' selected' : ''), onclick: () => open(t.id) },
+        el('td', { class: 'cell-id', 'data-label': 'ID' }, '#' + t.id),
+        el('td', { 'data-label': 'Customer' }, t.customer_name || t.customer_email),
+        el('td', { 'data-label': 'Tag' }, el('span', { class: 'tag-chip' }, t.tag)),
+        el('td', { 'data-label': 'Status' }, el('span', { class: 'badge ' + t.status }, fmtStatus(t.status))),
+        el('td', { 'data-label': 'Confidence' }, confidenceCell(t.confidence)),
+        el('td', { class: 'cell-time', 'data-label': 'Time' }, fmtTime(t.created_at))));
     }
   } catch (e) {
     if (e.status === 401) { Auth.clear(); return location.reload(); }
@@ -60,41 +94,62 @@ async function load() {
 
 async function open(id) {
   selectedId = id;
+  for (const tr of document.querySelectorAll('#tbody tr')) {
+    const idCell = tr.querySelector('.cell-id');
+    tr.classList.toggle('selected', idCell && idCell.textContent === '#' + id);
+  }
   const d = $('#detail');
   try {
     const t = await api('/api/tickets/' + id);
-    const draftBox = el('textarea', { rows: 7 });
+    const draftBox = el('textarea', { rows: 6, placeholder: 'Write or refine the response for the customer…' });
     draftBox.value = t.draft_reply || t.ai_draft || '';
-    const msg = el('div', { class: 'muted', role: 'status' });
+    const msg = el('div', { class: 'status-banner', role: 'status', 'aria-live': 'polite' });
     const resolved = t.status === 'RESOLVED';
 
     const act = async (fn, okText) => {
+      msg.className = 'status-banner';
       msg.textContent = '';
-      try { await fn(); msg.textContent = okText; await load(); await open(id); }
-      catch (e) { msg.textContent = e.message; msg.className = 'err'; }
+      try { await fn(); msg.className = 'status-banner success'; msg.textContent = okText; await load(); await open(id); }
+      catch (e) { msg.className = 'status-banner error'; msg.textContent = e.message; }
     };
 
-    d.replaceChildren(el('div', { class: 'card' },
-      el('div', { class: 'row', style: 'justify-content:space-between;align-items:center' },
-        el('h2', {}, 'Ticket #' + t.id + ' · ' + (t.customer_name || '') + ' <' + t.customer_email + '>'),
-        el('span', { class: 'badge ' + t.status }, t.status)),
-      el('h3', {}, "Customer's message"), el('div', { class: 'box' }, t.text),
-      el('h3', {}, 'AI summary'), el('div', { class: 'box' }, t.summary || 'No summary (AI answered without escalating).'),
-      el('h3', {}, 'Documents the AI found'),
-      t.documents.length ? el('ul', { class: 'plain' }, t.documents.map((s) => el('li', {}, s))) : el('p', { class: 'muted' }, 'None'),
-      el('h3', {}, "AI's draft answer" + (t.confidence != null ? ' (confidence ' + Math.round(t.confidence * 100) + '%)' : '')),
-      t.ai_draft ? el('div', { class: 'box' }, t.ai_draft) : el('p', { class: 'muted' }, 'The AI could not draft an answer.'),
-      resolved
-        ? el('div', {}, el('h3', {}, 'Final answer (' + (t.answered_by === 'ai' ? 'Answered by AI' : 'Answered by Agent') + ')'), el('div', { class: 'box' }, t.final_reply || ''))
-        : el('div', {},
-            el('h3', {}, 'Reply'), draftBox,
-            el('div', { class: 'row' },
-              el('button', { class: 'secondary', onclick: () => act(() => api('/api/tickets/' + id + '/draft', { method: 'PUT', body: { draft: draftBox.value } }), 'Draft saved.') }, 'Edit draft (save)'),
-              el('button', { onclick: () => { if (!draftBox.value.trim()) { msg.textContent = 'Write a reply first.'; return; } act(() => api('/api/tickets/' + id + '/reply', { method: 'POST', body: { reply: draftBox.value } }), 'Reply sent.'); } }, 'Send reply'),
-              el('button', { class: 'ok', disabled: !t.ai_draft, onclick: () => act(() => api('/api/tickets/' + id + '/approve', { method: 'POST' }), 'AI answer approved.') }, 'Approve AI answer'))),
-      msg));
-    d.scrollIntoView({ behavior: 'smooth' });
-  } catch (e) { d.replaceChildren(el('p', { class: 'err' }, e.message)); }
+    d.replaceChildren(el('div', { class: 'card detail-card' },
+      el('div', { class: 'card-header' },
+        el('div', {},
+          el('h2', {}, 'Ticket #' + t.id + ' · ' + (t.customer_name || t.customer_email)),
+          el('div', { class: 'card-sub' }, t.customer_email + ' · ' + fmtTime(t.created_at))),
+        el('span', { class: 'badge ' + t.status }, fmtStatus(t.status))),
+      el('div', { class: 'detail-grid' },
+        el('div', {},
+          el('div', { class: 'detail-section' },
+            el('h3', {}, svgIcon(ICONS.help, 13), "Customer's message"),
+            el('div', { class: 'box' }, t.text)),
+          el('div', { class: 'detail-section' },
+            el('h3', {}, svgIcon(ICONS.spark, 13), "AI's draft answer" + (t.confidence != null ? ' · ' + Math.round(t.confidence * 100) + '% confidence' : '')),
+            t.ai_draft ? el('div', { class: 'box ai-box' }, t.ai_draft) : el('p', { class: 'muted' }, 'The AI could not draft an answer.')),
+          resolved
+            ? el('div', { class: 'detail-section' },
+                el('h3', {}, svgIcon(ICONS.check, 13), 'Final answer (' + (t.answered_by === 'ai' ? 'Answered by AI' : 'Answered by Agent') + ')'),
+                el('div', { class: 'box final-box' }, t.final_reply || ''))
+            : el('div', { class: 'detail-section' },
+                el('h3', {}, 'Reply composer'),
+                draftBox,
+                el('div', { class: 'action-row' },
+                  el('button', { type: 'button', class: 'secondary', onclick: () => act(() => api('/api/tickets/' + id + '/draft', { method: 'PUT', body: { draft: draftBox.value } }), 'Draft saved.') }, 'Save draft'),
+                  el('button', { type: 'button', onclick: () => { if (!draftBox.value.trim()) { msg.className = 'status-banner error'; msg.textContent = 'Write a reply first.'; return; } act(() => api('/api/tickets/' + id + '/reply', { method: 'POST', body: { reply: draftBox.value } }), 'Reply sent.'); } }, 'Send reply'),
+                  el('button', { type: 'button', class: 'ok', disabled: !t.ai_draft, onclick: () => act(() => api('/api/tickets/' + id + '/approve', { method: 'POST' }), 'AI answer approved.') }, 'Approve AI answer'))),
+          msg),
+        el('div', {},
+          el('div', { class: 'detail-section' },
+            el('h3', {}, 'AI escalation summary'),
+            el('div', { class: 'box' }, t.summary || 'No summary — AI answered without escalating.')),
+          el('div', { class: 'detail-section' },
+            el('h3', {}, 'Matched knowledge docs'),
+            t.documents.length
+              ? el('ul', { class: 'doc-list' }, t.documents.map((s) => el('li', { class: 'doc-chip' }, svgIcon(ICONS.doc, 13), s)))
+              : el('p', { class: 'muted' }, 'No documents matched.'))))));
+    d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) { d.replaceChildren(el('div', { class: 'status-banner error' }, e.message)); }
 }
 
 gate(root, 'Agent login', 'agent', start);

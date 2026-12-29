@@ -3,57 +3,121 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SupportSense – Get Help</title>
+<title>SupportSense – Help Center</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/portal.css">
 </head>
 <body>
 <div id="nav"></div>
 <main>
+  <section class="hero" aria-label="Help Center overview">
+    <div class="hero-copy">
+      <div class="hero-kicker">ShopEasy Help Center</div>
+      <h1>How can we help you today?</h1>
+      <p>Submit a support request for an instant AI answer grounded in our policies, or track an existing ticket in real time.</p>
+    </div>
+    <div class="hero-pills">
+      <span class="hero-pill">Instant AI Replies</span>
+      <span class="hero-pill">Verified Policy Answers</span>
+      <span class="hero-pill">Human Agent Escalation</span>
+    </div>
+  </section>
+
   <div class="grid2">
     <section class="card">
-      <h2>Raise a ticket</h2>
-      <form id="form">
-        <label for="name">Name</label><input id="name" required maxlength="120" autocomplete="name">
-        <label for="email">Email</label><input id="email" type="email" required maxlength="200" autocomplete="email">
-        <label for="message">Message</label><textarea id="message" rows="6" required maxlength="5000"></textarea>
-        <button type="submit" id="submit">Submit ticket</button>
-        <div id="form-msg" class="muted" role="status"></div>
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="card-icon" id="icon-raise"></span>
+          <div>
+            <h2 id="raise-heading">Raise a ticket</h2>
+            <div class="card-sub">Tell us what happened and we'll respond right away.</div>
+          </div>
+        </div>
+      </div>
+      <form id="form" aria-labelledby="raise-heading">
+        <label for="name">Name</label>
+        <input id="name" name="name" required maxlength="120" autocomplete="name" enterkeyhint="next" placeholder="Your full name">
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" required maxlength="200" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" placeholder="you@example.com">
+        <label for="message">Message</label>
+        <textarea id="message" name="message" rows="5" required maxlength="5000" placeholder="Describe your order, refund, shipping, or account question..."></textarea>
+        <button type="submit" id="submit" class="form-submit">Submit ticket</button>
+        <div id="form-msg" class="status-banner" role="status" aria-live="polite"></div>
       </form>
     </section>
 
     <section class="card">
-      <h2>Track my ticket</h2>
-      <form id="track-form">
-        <label for="q">Email or ticket ID</label>
-        <div class="row"><input id="q" required placeholder="you@example.com or 42"><button type="submit">Track</button></div>
-      </form>
-      <div id="track-err" class="err"></div>
-      <div id="results"></div>
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="card-icon ai" id="icon-track"></span>
+          <div>
+            <h2 id="track-heading">Track my ticket</h2>
+            <div class="card-sub">Look up replies using your email or ticket ID.</div>
+          </div>
+        </div>
+      </div>
+      <search>
+        <form id="track-form" aria-labelledby="track-heading">
+          <label for="q">Email or ticket ID</label>
+          <div class="row">
+            <input id="q" name="q" type="search" required autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" placeholder="you@example.com or 42">
+            <button type="submit">Track</button>
+          </div>
+        </form>
+      </search>
+      <div id="track-err" class="status-banner error" role="alert"></div>
+      <div id="results" class="ticket-results"></div>
     </section>
   </div>
 </main>
+<div id="footer"></div>
 <script src="/portal.js"></script>
 <script>
 $('#nav').replaceWith(navBar('/'));
+$('#footer').replaceWith(siteFooter());
+$('#icon-raise').append(svgIcon(ICONS.ticket, 17));
+$('#icon-track').append(svgIcon(ICONS.search, 17));
+
 let polling = null;
 let lastQuery = '';
+
+function showEmptyTrack(text, sub) {
+  $('#results').replaceChildren(
+    el('div', { class: 'empty-state' },
+      svgIcon(ICONS.inbox, 22),
+      el('strong', {}, text),
+      el('span', {}, sub))
+  );
+}
+
+showEmptyTrack('No ticket selected yet', 'Enter your email or ticket ID above to view conversation updates.');
 
 function renderTickets(tickets) {
   const box = $('#results');
   box.replaceChildren();
-  if (!tickets.length) { box.append(el('p', { class: 'muted' }, 'No tickets found.')); return; }
+  if (!tickets.length) {
+    showEmptyTrack('No tickets found', 'Double-check the email address or ticket ID and try again.');
+    return;
+  }
   for (const t of tickets) {
-    const card = el('div', { class: 'card' },
-      el('div', {}, el('strong', {}, 'Ticket #' + t.id), ' ', el('span', { class: 'badge ' + t.status }, t.status.replace('_', ' ')),
-        el('span', { class: 'muted' }, '  ' + fmtTime(t.created_at))));
+    const card = el('div', { class: 'ticket-card' },
+      el('div', { class: 'ticket-card-head' },
+        el('div', { class: 'row' },
+          el('span', { class: 'ticket-id' }, 'Ticket #' + t.id),
+          el('span', { class: 'badge ' + t.status }, fmtStatus(t.status))),
+        el('span', { class: 'ticket-time' }, fmtTime(t.created_at))));
+    const thread = el('div', { class: 'thread' });
     for (const m of t.messages) {
-      card.append(el('div', { class: 'msg ' + m.from }, el('small', {}, m.from === 'customer' ? m.label : m.label), m.text));
+      thread.append(el('div', { class: 'msg ' + m.from }, el('small', {}, m.label), m.text));
     }
     if (t.messages.length === 1) {
-      card.append(el('div', { class: 'msg wait' },
+      thread.append(el('div', { class: 'msg wait' },
         t.status === 'ESCALATED' ? 'A support agent is reviewing your ticket.' : 'Our AI is working on your ticket…'));
     }
+    card.append(thread);
     box.append(card);
   }
 }
@@ -73,17 +137,25 @@ async function track(q, quiet) {
 $('#form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('#submit');
+  const msg = $('#form-msg');
   btn.disabled = true;
-  $('#form-msg').textContent = '';
+  btn.textContent = 'Submitting…';
+  msg.className = 'status-banner';
+  msg.textContent = '';
   try {
     const t = await api('/api/public/tickets', { method: 'POST',
       body: { name: $('#name').value, email: $('#email').value, message: $('#message').value } });
-    $('#form-msg').textContent = 'Ticket #' + t.id + ' submitted. Our AI is on it!';
+    msg.className = 'status-banner success';
+    msg.textContent = 'Ticket #' + t.id + ' submitted. Our AI is preparing your answer.';
     $('#q').value = String(t.id);
     $('#message').value = '';
     track(String(t.id));
-  } catch (ex) { $('#form-msg').textContent = ex.message; }
+  } catch (ex) {
+    msg.className = 'status-banner error';
+    msg.textContent = ex.message;
+  }
   btn.disabled = false;
+  btn.textContent = 'Submit ticket';
 });
 
 $('#track-form').addEventListener('submit', (e) => { e.preventDefault(); track($('#q').value.trim()); });
