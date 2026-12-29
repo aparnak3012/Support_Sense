@@ -8,7 +8,7 @@ generating vector embeddings for each chunk, and storing them in the vector data
 from pathlib import Path
 from typing import List, Dict, Any
 from app.config import DOCS_DIR
-from app.retriever import get_embedding_model, get_chroma_client, get_collection
+from app.retriever import get_embedding, get_chroma_client, get_collection
 
 
 def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> List[str]:
@@ -98,9 +98,8 @@ def ingest_documents(docs_dir: Path = DOCS_DIR) -> Dict[str, Any]:
 
     collection = get_collection("support_sense_kb")
 
-    # Generate embeddings with all-MiniLM-L6-v2
-    model = get_embedding_model()
-    embeddings = model.encode(all_chunks).tolist()
+    # Generate embeddings via Gemini REST API (zero local RAM overhead)
+    embeddings = [get_embedding(chunk) for chunk in all_chunks]
 
     # Store in ChromaDB
     collection.add(

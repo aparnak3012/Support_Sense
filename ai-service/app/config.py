@@ -50,8 +50,8 @@ DOCS_DIR = Path(os.getenv("DOCS_DIR", str(AI_SERVICE_DIR / "data" / "docs"))).re
 CHROMA_PERSIST_DIR = Path(os.getenv("CHROMA_PERSIST_DIR", str(AI_SERVICE_DIR / "data" / "chroma_db"))).resolve()
 
 # Embedding Model Name
-# sentence-transformers model runs locally and converts text into vector numbers
-EMBEDDING_MODEL_NAME = "all-MiniLM-L6-v2"
+# Uses Gemini REST API instead of local sentence-transformers to save RAM
+EMBEDDING_MODEL_NAME = os.getenv("EMBEDDING_MODEL_NAME", "models/text-embedding-004").strip()
 
 # Allowed tags list for auto-tagging (fixed list of categories)
 ALLOWED_TAGS = [

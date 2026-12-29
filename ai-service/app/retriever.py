@@ -6,22 +6,35 @@ into numerical coordinates (embeddings) and measuring their geometric distance.
 """
 
 from typing import List, Dict, Any
+import os
+import httpx
 import chromadb
-from sentence_transformers import SentenceTransformer
-from app.config import CHROMA_PERSIST_DIR, EMBEDDING_MODEL_NAME
+from app.config import CHROMA_PERSIST_DIR
 
-# Global singletons to prevent expensive reloading
-_model = None
+# Global singleton to prevent expensive reloading
 _chroma_client = None
 
 
-def get_embedding_model() -> SentenceTransformer:
-    """Load and cache the sentence-transformers embedding model."""
-    global _model
-    if _model is None:
-        # all-MiniLM-L6-v2 maps sentences to a 384-dimensional dense vector space
-        _model = SentenceTransformer(EMBEDDING_MODEL_NAME)
-    return _model
+def get_embedding(text: str) -> List[float]:
+    """Generate text embedding using the Gemini REST API (zero local RAM overhead)."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY environment variable is not set.")
+
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/"
+        f"models/text-embedding-004:embedContent?key={api_key}"
+    )
+    payload = {
+        "model": "models/text-embedding-004",
+        "content": {"parts": [{"text": text}]},
+    }
+
+    with httpx.Client(timeout=30.0) as client:
+        response = client.post(url, json=payload)
+        response.raise_for_status()
+        data = response.json()
+        return data["embedding"]["values"]
 
 
 def get_chroma_client() -> chromadb.PersistentClient:
@@ -59,9 +72,8 @@ def search_relevant_chunks(ticket_text: str, top_k: int = 4) -> tuple[List[Dict[
     if count == 0:
         return [], 0.0
 
-    model = get_embedding_model()
-    # Generate query embedding
-    query_vector = model.encode(ticket_text).tolist()
+    # Generate query embedding via Gemini API
+    query_vector = get_embedding(ticket_text)
 
     n_results = min(top_k, count)
     results = collection.query(
