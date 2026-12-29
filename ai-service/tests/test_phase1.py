@@ -4,6 +4,7 @@ Unit and Integration Tests for Phase 1 - SupportSense AI Service.
 
 import pytest
 from fastapi.testclient import TestClient
+from app.config import DOCS_DIR
 from app.main import app
 from app.ingest import chunk_text, ingest_documents
 from app.confidence import calculate_confidence
@@ -54,11 +55,14 @@ def test_confidence_calculation():
 
 def test_ingest_endpoint():
     """Verify POST /ingest processes all documents."""
+    expected_files = sorted(
+        f.name for f in (list(DOCS_DIR.glob("*.md")) + list(DOCS_DIR.glob("*.txt")))
+    )
     response = client.post("/ingest")
     assert response.status_code == 200
     data = response.json()
     assert data["chunks_stored"] > 0
-    assert len(data["files_processed"]) == 6
+    assert len(data["files_processed"]) == len(expected_files)
     assert "returns_and_refunds.md" in data["files_processed"]
 
 
